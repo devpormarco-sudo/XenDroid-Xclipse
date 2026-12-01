@@ -56,7 +56,7 @@ sealed class UpdateResult {
 
 interface GithubApi {
 
-    @GET("repos/rfandango/XenDroid/releases/latest")
+    @GET("repos/devpormarco-sudo/XenDroid-Xclipse/releases/latest")
     suspend fun latestRelease(): GithubRelease
 }
 
