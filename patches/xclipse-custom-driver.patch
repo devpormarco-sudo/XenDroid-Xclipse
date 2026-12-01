@@ -1,0 +1,119 @@
+--- a/emulator-core/src/main/java/xendroid/emulator/Emulator.java
++++ b/emulator-core/src/main/java/xendroid/emulator/Emulator.java
+@@ -96,7 +96,14 @@
+             return p;
+         }
+     }
++    /** True on every GPU: custom drivers (e.g. RADV for Xclipse) are loaded through
++     *  adrenotools' generic linker-namespace loader, which is not Adreno-specific. */
+     public boolean support_custom_driver(){
++        return true;
++    }
++
++    /** Adreno/kgsl only: Turnip debug flags and adrenotools' max-clock "turbo". */
++    public boolean is_kgsl_device(){
+         try {
+             return new File("/dev/kgsl-3d0").exists();
+         }catch(Exception e){
+--- a/app/src/main/java/xendroid/compose/settings/SettingsRepository.kt
++++ b/app/src/main/java/xendroid/compose/settings/SettingsRepository.kt
+@@ -31,8 +31,9 @@
+     /** Set by close(): after teardown, ensureOpen() must not resurrect the handle. */
+     private var terminated = false
+ 
++    // Custom Vulkan drivers are allowed on any GPU (Adreno/Turnip, Xclipse/RADV, ...).
+     val isCustomDriverSupported: Boolean
+-        get() = runCatching { File("/dev/kgsl-3d0").exists() }.getOrDefault(false)
++        get() = true
+ 
+     /** Open the live config + read template defaults. Call once per screen entry.
+      *  @Synchronized so the off-main load() and the lifecycle pause/resume flush can't
+--- a/app/src/main/java/xendroid/compose/settings/GameSettingsRepository.kt
++++ b/app/src/main/java/xendroid/compose/settings/GameSettingsRepository.kt
+@@ -35,8 +35,9 @@
+     private var globalValues: Map<String, String?> = emptyMap()
+     private var opened = false
+ 
++    // Custom Vulkan drivers are allowed on any GPU (Adreno/Turnip, Xclipse/RADV, ...).
+     val isCustomDriverSupported: Boolean
+-        get() = runCatching { File("/dev/kgsl-3d0").exists() }.getOrDefault(false)
++        get() = true
+ 
+     @Synchronized
+     fun open() {
+--- a/app/src/main/java/xendroid/compose/ui/settings/SettingRows.kt
++++ b/app/src/main/java/xendroid/compose/ui/settings/SettingRows.kt
+@@ -1,6 +1,7 @@
+ package xendroid.compose.ui.settings
+ 
+ import android.app.Activity
++import java.io.File
+ import android.widget.Toast
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+@@ -25,14 +26,26 @@
+ import xendroid.compose.settings.Setting
+ import xendroid.compose.settings.SettingsHost
+ 
+-@Composable
+-fun SettingRow(host: SettingsHost, s: Setting, modified: Boolean, raw: String? = null) = when (s) {
+-    is Setting.Bool       -> BoolRow(host, s, modified)
+-    is Setting.IntRange   -> IntRow(host, s, modified)
+-    is Setting.ListChoice -> ListRow(host, s, modified)
+-    is Setting.Action     ->
+-        if (s.name == "dump_session_logs") ExportLogsRow(s)
+-        else DriverActionRow(host, s, modified, raw)
++// Adreno/kgsl-only rows: meaningless (and in turbo's case harmful) on other GPUs such as Xclipse.
++private val hasKgsl: Boolean by lazy {
++    runCatching { File("/dev/kgsl-3d0").exists() }.getOrDefault(false)
++}
++private val adrenoOnlyKeys = setOf(
++    "Vulkan|adrenotools_force_max_clocks",
++    "Vulkan|turnip_debug",
++)
++
++@Composable
++fun SettingRow(host: SettingsHost, s: Setting, modified: Boolean, raw: String? = null) {
++    if (!hasKgsl && s.key in adrenoOnlyKeys) return
++    when (s) {
++        is Setting.Bool       -> BoolRow(host, s, modified)
++        is Setting.IntRange   -> IntRow(host, s, modified)
++        is Setting.ListChoice -> ListRow(host, s, modified)
++        is Setting.Action     ->
++            if (s.name == "dump_session_logs") ExportLogsRow(s)
++            else DriverActionRow(host, s, modified, raw)
++    }
+ }
+ 
+ @Composable
+@@ -173,7 +186,7 @@
+ 
+ @Composable
+ private fun DriverActionRow(host: SettingsHost, s: Setting.Action, modified: Boolean, raw: String?) {
+-    if (!host.isCustomDriverSupported) return  // gated: not an Adreno/kgsl device
++    if (!host.isCustomDriverSupported) return
+     val context = LocalContext.current
+     val current = raw ?: host.currentDriverPath(s)   // snapshot-backed; recomposes on change
+     // .zip picker -> install via Utils on the host Activity (see note below).
+--- a/emulator-core/src/main/cpp/xenia/src/xenia/ui/vulkan/vulkan_instance.cc
++++ b/emulator-core/src/main/cpp/xenia/src/xenia/ui/vulkan/vulkan_instance.cc
+@@ -27,6 +27,7 @@
+ 
+ #if XE_PLATFORM_LINUX
+ #include <dlfcn.h>
++#include <unistd.h>
+ #elif XE_PLATFORM_WIN32
+ #include "xenia/base/platform_win.h"
+ #elif XE_PLATFORM_MAC
+@@ -256,7 +257,10 @@
+                  custom_lib_path, dlerror());
+         }
+ 
+-        adrenotools_set_turbo(cvars::adrenotools_force_max_clocks);
++        // The max-clock turbo talks to the Adreno kgsl driver; skip it on other GPUs.
++        if (access("/dev/kgsl-3d0", F_OK) == 0) {
++          adrenotools_set_turbo(cvars::adrenotools_force_max_clocks);
++        }
+     }
+     else {
+         if (!custom_lib_path.empty()) {

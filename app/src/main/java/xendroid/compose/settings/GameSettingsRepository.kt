@@ -35,8 +35,9 @@ class GameSettingsRepository(private val store: ConfigStore, private val titleId
     private var globalValues: Map<String, String?> = emptyMap()
     private var opened = false
 
+    // Custom Vulkan drivers are allowed on any GPU (Adreno/Turnip, Xclipse/RADV, ...).
     val isCustomDriverSupported: Boolean
-        get() = runCatching { File("/dev/kgsl-3d0").exists() }.getOrDefault(false)
+        get() = true
 
     @Synchronized
     fun open() {

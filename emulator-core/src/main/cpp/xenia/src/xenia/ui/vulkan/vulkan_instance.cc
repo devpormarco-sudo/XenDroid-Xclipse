@@ -27,6 +27,7 @@
 
 #if XE_PLATFORM_LINUX
 #include <dlfcn.h>
+#include <unistd.h>
 #elif XE_PLATFORM_WIN32
 #include "xenia/base/platform_win.h"
 #elif XE_PLATFORM_MAC
@@ -256,7 +257,10 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(
                  custom_lib_path, dlerror());
         }
 
-        adrenotools_set_turbo(cvars::adrenotools_force_max_clocks);
+        // The max-clock turbo talks to the Adreno kgsl driver; skip it on other GPUs.
+        if (access("/dev/kgsl-3d0", F_OK) == 0) {
+          adrenotools_set_turbo(cvars::adrenotools_force_max_clocks);
+        }
     }
     else {
         if (!custom_lib_path.empty()) {

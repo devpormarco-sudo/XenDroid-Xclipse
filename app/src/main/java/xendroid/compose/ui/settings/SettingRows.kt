@@ -1,6 +1,7 @@
 package xendroid.compose.ui.settings
 
 import android.app.Activity
+import java.io.File
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,14 +26,26 @@ import xendroid.compose.core.SessionLogs
 import xendroid.compose.settings.Setting
 import xendroid.compose.settings.SettingsHost
 
+// Adreno/kgsl-only rows: meaningless (and in turbo's case harmful) on other GPUs such as Xclipse.
+private val hasKgsl: Boolean by lazy {
+    runCatching { File("/dev/kgsl-3d0").exists() }.getOrDefault(false)
+}
+private val adrenoOnlyKeys = setOf(
+    "Vulkan|adrenotools_force_max_clocks",
+    "Vulkan|turnip_debug",
+)
+
 @Composable
-fun SettingRow(host: SettingsHost, s: Setting, modified: Boolean, raw: String? = null) = when (s) {
-    is Setting.Bool       -> BoolRow(host, s, modified)
-    is Setting.IntRange   -> IntRow(host, s, modified)
-    is Setting.ListChoice -> ListRow(host, s, modified)
-    is Setting.Action     ->
-        if (s.name == "dump_session_logs") ExportLogsRow(s)
-        else DriverActionRow(host, s, modified, raw)
+fun SettingRow(host: SettingsHost, s: Setting, modified: Boolean, raw: String? = null) {
+    if (!hasKgsl && s.key in adrenoOnlyKeys) return
+    when (s) {
+        is Setting.Bool       -> BoolRow(host, s, modified)
+        is Setting.IntRange   -> IntRow(host, s, modified)
+        is Setting.ListChoice -> ListRow(host, s, modified)
+        is Setting.Action     ->
+            if (s.name == "dump_session_logs") ExportLogsRow(s)
+            else DriverActionRow(host, s, modified, raw)
+    }
 }
 
 @Composable
@@ -173,7 +186,7 @@ private fun ExportLogsRow(s: Setting.Action) {
 
 @Composable
 private fun DriverActionRow(host: SettingsHost, s: Setting.Action, modified: Boolean, raw: String?) {
-    if (!host.isCustomDriverSupported) return  // gated: not an Adreno/kgsl device
+    if (!host.isCustomDriverSupported) return
     val context = LocalContext.current
     val current = raw ?: host.currentDriverPath(s)   // snapshot-backed; recomposes on change
     // .zip picker -> install via Utils on the host Activity (see note below).

@@ -96,7 +96,14 @@ public class Emulator {
             return p;
         }
     }
+    /** True on every GPU: custom drivers (e.g. RADV for Xclipse) are loaded through
+     *  adrenotools' generic linker-namespace loader, which is not Adreno-specific. */
     public boolean support_custom_driver(){
+        return true;
+    }
+
+    /** Adreno/kgsl only: Turnip debug flags and adrenotools' max-clock "turbo". */
+    public boolean is_kgsl_device(){
         try {
             return new File("/dev/kgsl-3d0").exists();
         }catch(Exception e){
